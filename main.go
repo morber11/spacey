@@ -190,11 +190,21 @@ func loadHotkeyConfig() {
 	}
 
 	cfgPath := filepath.Join(dir, "spacey_config.json")
-	b, err := os.ReadFile(cfgPath)
 
+	hotKeyMod = MOD_CONTROL | MOD_ALT
+	hotKeyVK = uint32('S')
+
+	b, err := os.ReadFile(cfgPath)
 	if err != nil {
-		hotKeyMod = MOD_CONTROL | MOD_ALT
-		hotKeyVK = uint32('S')
+		if os.IsNotExist(err) {
+			if cerr := createConfig(cfgPath); cerr != nil {
+				log.Printf("warning: failed to create default config %s: %v", cfgPath, cerr)
+			} else {
+				log.Printf("created default config %s", cfgPath)
+			}
+		} else {
+			log.Printf("warning: failed to read config %s: %v", cfgPath, err)
+		}
 		return
 	}
 
@@ -203,21 +213,38 @@ func loadHotkeyConfig() {
 	}
 
 	if err := json.Unmarshal(b, &cfg); err != nil {
-		hotKeyMod = MOD_CONTROL | MOD_ALT
-		hotKeyVK = uint32('S')
+		log.Printf("warning: invalid config %s: %v", cfgPath, err)
 		return
 	}
 
 	mod, vk, err := parseHotkeyString(cfg.Hotkey)
-
 	if err != nil {
-		hotKeyMod = MOD_CONTROL | MOD_ALT
-		hotKeyVK = uint32('S')
+		log.Printf("warning: invalid hotkey in %s: %v", cfgPath, err)
 		return
 	}
 
 	hotKeyMod = mod
 	hotKeyVK = vk
+}
+
+func createConfig(cfgPath string) error {
+	const defaultHotkey = "Ctrl+Alt+S"
+
+	cfg := struct {
+		Hotkey string `json:"hotkey"`
+	}{Hotkey: defaultHotkey}
+
+	out, err := json.MarshalIndent(cfg, "", "  ")
+
+	if err != nil {
+		return fmt.Errorf("marshal default config: %w", err)
+	}
+
+	if err := os.WriteFile(cfgPath, append(out, '\n'), 0644); err != nil {
+		return fmt.Errorf("write default config %s: %w", cfgPath, err)
+	}
+
+	return nil
 }
 
 func lowLevelKeyboardProc(nCode int, wParam uintptr, lParam uintptr) uintptr {

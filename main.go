@@ -440,6 +440,12 @@ func onReady() {
 	systray.AddSeparator()
 	mQuit := systray.AddMenuItem("Quit", "Exit the application")
 
+	go func() {
+		<-mQuit.ClickedCh
+		cleanup()
+		systray.Quit()
+	}()
+
 	loadHotkeyConfig()
 	startInjector()
 	enabled.Store(true)
@@ -479,12 +485,6 @@ func onReady() {
 				toggle()
 			}
 		}
-	}()
-
-	go func() {
-		<-mQuit.ClickedCh
-		cleanup()
-		systray.Quit()
 	}()
 }
 

@@ -34,6 +34,7 @@ var (
 	procRegisterHotKey      = user32.NewProc("RegisterHotKey")
 	procUnregisterHotKey    = user32.NewProc("UnregisterHotKey")
 	procGetModuleHandle     = kernel32.NewProc("GetModuleHandleW")
+	procGetAsyncKeyState    = user32.NewProc("GetAsyncKeyState")
 )
 
 // https://learn.microsoft.com/en-us/windows/win32/winmsg/about-hooks
@@ -46,6 +47,10 @@ const (
 	KEYEVENTF_KEYUP = 0x0002
 	VK_SPACE        = 0x20
 	VK_BACK         = 0x08
+	VK_CONTROL      = 0x11
+	VK_MENU         = 0x12 // Alt
+	VK_LWIN         = 0x5B
+	VK_RWIN         = 0x5C
 	LLKHF_INJECTED  = 0x00000010
 	WM_HOTKEY       = 0x0312
 	MOD_ALT         = 0x0001
@@ -269,6 +274,12 @@ func lowLevelKeyboardProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 			return ret
 		}
 
+		// leave keyboard shortcuts alone
+		if shortcutModifierHeld() {
+			ret, _, _ := procCallNextHookEx.Call(hookHandle.Load(), uintptr(nCode), wParam, lParam)
+			return ret
+		}
+
 		vkCode := kbd.VkCode
 
 		if vkCode == VK_BACK {
@@ -335,6 +346,18 @@ func isSpacingCandidate(vk uint32) bool {
 		(vk >= 'A' && vk <= 'Z') ||
 		vk == VK_SPACE ||
 		(vk >= 0xBA && vk <= 0xC0)
+}
+
+// shortcutModifierHeld reports whether Ctrl, Alt or a Windows key is down, meaning the
+// current key press is a shortcut rather than typed text.
+func shortcutModifierHeld() bool {
+	for _, vk := range []uintptr{VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN} {
+		state, _, _ := procGetAsyncKeyState.Call(vk)
+		if uint16(state)&0x8000 != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func injectKey(vk uint16, n int) {

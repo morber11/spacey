@@ -161,7 +161,9 @@ func parseHotkeyString(s string) (uint32, uint32, error) {
 		case "tab":
 			vk = 0x09
 		default:
-			if len(t) == 1 {
+			// only letters and digits have a virtual-key code equal to their character
+			const charKeys = "abcdefghijklmnopqrstuvwxyz0123456789"
+			if len(t) == 1 && strings.Contains(charKeys, t) {
 				vk = uint32(strings.ToUpper(t)[0])
 			} else if strings.HasPrefix(t, "f") {
 				n, err := strconv.Atoi(t[1:])

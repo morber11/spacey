@@ -107,8 +107,7 @@ var (
 	// input chain. 512 slots give ample headroom; drops are logged as warnings.
 	injectCh = make(chan func(), 512)
 
-	hookCallback uintptr
-	cleanupOnce  sync.Once
+	cleanupOnce sync.Once
 )
 
 // used by sys tray toggle
@@ -252,32 +251,33 @@ func createConfig(cfgPath string) error {
 	return nil
 }
 
-func lowLevelKeyboardProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
+// callNextHook passes the event on. CallNextHookEx ignores its hhk parameter, so 0 is passed.
+func callNextHook(nCode int, wParam uintptr, lParam unsafe.Pointer) uintptr {
+	ret, _, _ := procCallNextHookEx.Call(0, uintptr(nCode), wParam, uintptr(lParam))
+	return ret
+}
+
+func lowLevelKeyboardProc(nCode int, wParam uintptr, lParam unsafe.Pointer) uintptr {
 	if nCode < 0 {
-		ret, _, _ := procCallNextHookEx.Call(hookHandle.Load(), uintptr(nCode), wParam, lParam)
-		return ret
+		return callNextHook(nCode, wParam, lParam)
 	}
 
 	if nCode == HC_ACTION && wParam == WM_KEYDOWN {
 		if !enabled.Load() {
-			ret, _, _ := procCallNextHookEx.Call(hookHandle.Load(), uintptr(nCode), wParam, lParam)
-			return ret
+			return callNextHook(nCode, wParam, lParam)
 		}
 
-		// Windows guarantees lParam points to a KBDLLHOOKSTRUCT for WH_KEYBOARD_LL,
-		// so we don't need to care about unsafe here.
-		kbd := (*KBDLLHOOKSTRUCT)(unsafe.Pointer(lParam))
+		// Windows guarantees lParam points to a KBDLLHOOKSTRUCT for WH_KEYBOARD_LL.
+		kbd := (*KBDLLHOOKSTRUCT)(lParam)
 
 		// ignore injected events to avoid recursion
 		if kbd.Flags&LLKHF_INJECTED != 0 {
-			ret, _, _ := procCallNextHookEx.Call(hookHandle.Load(), uintptr(nCode), wParam, lParam)
-			return ret
+			return callNextHook(nCode, wParam, lParam)
 		}
 
 		// leave keyboard shortcuts alone
 		if shortcutModifierHeld() {
-			ret, _, _ := procCallNextHookEx.Call(hookHandle.Load(), uintptr(nCode), wParam, lParam)
-			return ret
+			return callNextHook(nCode, wParam, lParam)
 		}
 
 		vkCode := kbd.VkCode
@@ -287,8 +287,7 @@ func lowLevelKeyboardProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 
 			if len(typedHistory) == 0 {
 				typedHistoryMu.Unlock()
-				ret, _, _ := procCallNextHookEx.Call(hookHandle.Load(), uintptr(nCode), wParam, lParam)
-				return ret
+				return callNextHook(nCode, wParam, lParam)
 			}
 
 			last := typedHistory[len(typedHistory)-1]
@@ -316,7 +315,7 @@ func lowLevelKeyboardProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 
 			typedHistoryMu.Unlock()
 
-			ret, _, _ := procCallNextHookEx.Call(hookHandle.Load(), uintptr(nCode), wParam, lParam)
+			ret := callNextHook(nCode, wParam, lParam)
 
 			// inject one trailing space for normal keys, two for VK_SPACE so the
 			// double-space produces the expected visual gap.
@@ -331,8 +330,7 @@ func lowLevelKeyboardProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 		}
 	}
 
-	ret, _, _ := procCallNextHookEx.Call(hookHandle.Load(), uintptr(nCode), wParam, lParam)
-	return ret
+	return callNextHook(nCode, wParam, lParam)
 }
 
 // isSpacingCandidate reports whether a virtual key should have a trailing space
@@ -383,7 +381,7 @@ func installHook() error {
 		return fmt.Errorf("failed to get module handle")
 	}
 
-	hookCallback = syscall.NewCallback(lowLevelKeyboardProc)
+	hookCallback := syscall.NewCallback(lowLevelKeyboardProc)
 	ret, _, err := procSetWindowsHookEx.Call(WH_KEYBOARD_LL, hookCallback, moduleHandle, 0)
 	if ret == 0 {
 		return fmt.Errorf("SetWindowsHookEx failed: %v", err)
@@ -421,7 +419,7 @@ func runHookThread(ready chan<- error) {
 		if int32(ret) <= 0 {
 			break
 		}
-		if msg.Message == WM_HOTKEY && uintptr(msg.WParam) == uintptr(hotkeyID) {
+		if msg.Message == WM_HOTKEY && msg.WParam == hotkeyID {
 			select {
 			case hotkeyCh <- struct{}{}:
 			default:

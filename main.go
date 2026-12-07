@@ -338,12 +338,14 @@ func lowLevelKeyboardProc(nCode int, wParam uintptr, lParam unsafe.Pointer) uint
 //   - 0x30–0x39: digit keys 0–9
 //   - 0x41–0x5A: letter keys A–Z
 //   - 0x20:      Space
-//   - 0xBA–0xC0: OEM keys ; = , - . / [ ] \ `
+//   - 0xBA–0xC0: OEM keys ; = , - . / `
+//   - 0xDB-0xDD: OEM keys [ \ ]
 func isSpacingCandidate(vk uint32) bool {
 	return (vk >= '0' && vk <= '9') ||
 		(vk >= 'A' && vk <= 'Z') ||
 		vk == VK_SPACE ||
-		(vk >= 0xBA && vk <= 0xC0)
+		(vk >= 0xBA && vk <= 0xC0) ||
+		(vk >= 0xDB && vk <= 0xDD)
 }
 
 // shortcutModifierHeld reports whether Ctrl, Alt or a Windows key is down, meaning the
